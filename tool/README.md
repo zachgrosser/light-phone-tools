@@ -4,7 +4,7 @@ Search and read Wikipedia on the Light Phone. Settings are in [`lighttool.toml`]
 
 ## What it does
 
-- Opens on a search box with Light's keyboard up and your saved articles underneath. Results come from Wikipedia's own search.
+- Opens on a search field with your saved articles underneath. Tapping the field brings up Light's keyboard. Results come from Wikipedia's own search.
 - Articles show their intro and a contents list. Each section opens on its own screen, with a link to the next one. Links to other articles work; images, tables, infoboxes and citations are left out.
 - The star saves an article for reading offline.
 - Settings (the gear) has the language and an About page covering sources, license, privacy and trademark.
@@ -16,9 +16,7 @@ Wiki only asks for the `INTERNET` permission and only talks to Wikipedia. No ads
 
 | File | |
 |---|---|
-| `HomeScreen.kt` | Search box, saved articles, first-launch credits |
-| `SearchInput.kt` | The search box and the three ways of typing into it |
-| `MultiTap.kt` | Keypad typing (2 = abc, 3 = def…) |
+| `HomeScreen.kt` | Search field, saved articles, first-launch credits |
 | `SearchScreen.kt` | Results |
 | `ArticleScreen.kt`, `SectionScreen.kt` | Reading |
 | `SettingsScreen.kt` | Settings, language list, About |
@@ -35,13 +33,9 @@ Wiki only asks for the `INTERNET` permission and only talks to Wikipedia. No ads
 
 ## Typing
 
-- **Light Phone III:** Light's on-screen keyboard is up from the start.
-- **Bluetooth or USB keyboard:** typing goes straight into the search box and Enter searches. The on-screen keyboard gets out of the way after the first key; tap the search box to bring it back.
-- **Phone keypad:** multi-tap, like older phones. Press 2 once for "a", twice for "b", hold for "2". 0 is a space.
+Wiki doesn't have a keyboard of its own. Tapping the search field calls the SDK's `editText`, which opens Light's system-wide keyboard app, or the SDK's built-in keyboard screen on phones that don't have the app yet. That way searching works like typing anywhere else on LightOS, and hardware keyboards, keypads and new keyboard languages are Light's to handle.
 
-`HardwareTyping` in `SearchInput.kt` grabs typing keys before Light's keyboard sees them, so nothing gets typed twice, and leaves every other key (volume, the Light Phone III's buttons) to LightOS.
-
-The Light Flip isn't out yet and Light hasn't said how its keypad reaches tools. Wiki assumes it reports itself as a 12-key keypad and sends digits, like Android keypad phones do. Worth checking once Light publishes Flip support, along with whether it has a touchscreen.
+Up to 1.1, Wiki had its own on-screen keyboard on the home screen and code for Bluetooth keyboards and keypad multi-tap. Light asked tool makers to move to `editText` ahead of the Tool Library launch, so 1.2 dropped all of that.
 
 ## Languages
 

@@ -1,7 +1,5 @@
 package com.zachgrosser.wiki
 
-import android.view.KeyEvent
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -12,46 +10,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.thelightphone.lp3Keyboard.ui.KeyboardOptions
-import com.thelightphone.lp3Keyboard.ui.LayoutOptions
-import com.thelightphone.lp3Keyboard.ui.viewmodel.EnQwertyLp3KeyboardViewModel
-import com.thelightphone.lp3Keyboard.ui.viewmodel.Lp3KeyboardViewModel
 import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
-import com.thelightphone.sdk.rememberKeyboardOptions
+import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.ui.LightBarButton
-import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightScrollView
 import com.thelightphone.sdk.ui.LightText
+import com.thelightphone.sdk.ui.LightTextField
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightTopBar
-import com.thelightphone.sdk.ui.LocalHapticsEnabled
-import com.thelightphone.sdk.ui.defaultKeyboardOptions
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import kotlinx.coroutines.Dispatchers
@@ -65,7 +46,6 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 private const val SPLASH_MILLIS = 2_500L
-private const val KEYBOARD_KEY = "wiki-search-keyboard"
 
 class HomeViewModel(
     private val saved: SavedArticles,
@@ -80,20 +60,9 @@ class HomeViewModel(
     private val _savedArticles = MutableStateFlow<List<SavedArticle>>(emptyList())
     val savedArticles: StateFlow<List<SavedArticle>> = _savedArticles
 
-    val query = TextFieldState()
-
-    // Light's keyboard steps aside after the first key from a hardware keyboard or keypad.
-    private val _usingHardwareKeyboard = MutableStateFlow(false)
-    val usingHardwareKeyboard: StateFlow<Boolean> = _usingHardwareKeyboard
-
-    private val _searches = Channel<String>(Channel.CONFLATED)
-    val searches: Flow<String> = _searches.receiveAsFlow()
-
-    private val hardwareTyping = HardwareTyping(
-        state = query,
-        onSearch = ::search,
-        onTyped = { _usingHardwareKeyboard.value = true },
-    )
+    // Kept so the keyboard opens with the last search, ready to tweak.
+    private val _lastQuery = MutableStateFlow("")
+    val lastQuery: StateFlow<String> = _lastQuery
 
     init {
         viewModelScope.launch { LanguageSetting.load(filesDir) }
@@ -110,25 +79,15 @@ class HomeViewModel(
         viewModelScope.launch { _savedArticles.value = saved.list() }
     }
 
-    fun search() {
-        val text = query.text.toString().trim()
-        if (text.isNotEmpty()) _searches.trySend(text)
+    // Results open once the home screen is back, not from the editor's callback: the SDK's
+    // fallback editor reports before it closes, and its goBack() would close the results instead.
+    private val _searches = Channel<String>(Channel.CONFLATED)
+    val searches: Flow<String> = _searches.receiveAsFlow()
+
+    fun search(query: String) {
+        _lastQuery.value = query
+        _searches.trySend(query)
     }
-
-    fun showOnScreenKeyboard() {
-        _usingHardwareKeyboard.value = false
-    }
-
-    // Returns false for keys that aren't for typing, so LightOS still gets them.
-    fun onHardwareKey(event: KeyEvent): Boolean {
-        if (!hardwareTyping.isTypingKey(event)) return false
-        dismissSplash()
-        return hardwareTyping.onKeyEvent(event)
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent) = onHardwareKey(event)
-
-    override fun onKeyUp(keyCode: Int, event: KeyEvent) = onHardwareKey(event)
 
     fun dismissSplash() {
         if (!_showSplash.value) return
@@ -146,42 +105,19 @@ class HomeScreen(sealedActivity: SealedLightActivity) :
 
     override fun createViewModel() = HomeViewModel(SavedArticles(lightContext.filesDir), lightContext.filesDir)
 
-    // Not sealedActivity.vibrator: Light's build server is on SDK 0.2.0, which doesn't have it.
-    private var haptics: HapticFeedback? = null
-    private var hapticsEnabled = false
-    private val keyboardOptions = MutableStateFlow(defaultKeyboardOptions())
-
-    private val keyboard: Lp3KeyboardViewModel<*> by lazy {
-        val factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                EnQwertyLp3KeyboardViewModel<Unit>(
-                    passedCallback = SearchKeyboardCallback(
-                        state = viewModel.query,
-                        onSearch = viewModel::search,
-                        onHaptic = { if (hapticsEnabled) haptics?.performHapticFeedback(HapticFeedbackType.KeyboardTap) },
-                    ),
-                    optionsForLayout = { layout -> LayoutOptions(!layout.isRootLayout) },
-                    keyboardOptionsFlow = keyboardOptions,
-                ).apply { setCapsMode(true) } as T
+    private fun search(title: String, query: String) {
+        editText(title = title, text = query, singleLine = true, submitIcon = LightIcons.SEARCH) { result ->
+            val text = (result as? LightTextEditResult.Submitted)?.text?.trim().orEmpty()
+            if (text.isNotEmpty()) viewModel.search(text)
         }
-        ViewModelProvider(this, factory)[KEYBOARD_KEY, EnQwertyLp3KeyboardViewModel::class.java]
     }
 
     @Composable
     override fun Content() {
         val showSplash by viewModel.showSplash.collectAsState()
         val savedArticles by viewModel.savedArticles.collectAsState()
-        val usingHardwareKeyboard by viewModel.usingHardwareKeyboard.collectAsState()
-
-        val options: KeyboardOptions by rememberKeyboardOptions().collectAsState()
-        val userHapticsEnabled = LocalHapticsEnabled.current
-        val hapticFeedback = LocalHapticFeedback.current
-        SideEffect {
-            keyboardOptions.value = options
-            hapticsEnabled = userHapticsEnabled
-            haptics = hapticFeedback
-        }
+        val lastQuery by viewModel.lastQuery.collectAsState()
+        val searchTitle = strings().search
 
         LaunchedEffect(Unit) {
             viewModel.searches.collect { query -> navigateTo({ SearchScreen(it, query, LanguageSetting.current.value) }) }
@@ -192,12 +128,9 @@ class HomeScreen(sealedActivity: SealedLightActivity) :
                 SplashContent(onContinue = viewModel::dismissSplash)
             } else {
                 HomeContent(
-                    query = viewModel.query,
+                    lastQuery = lastQuery,
                     savedArticles = savedArticles,
-                    keyboard = if (usingHardwareKeyboard) null else keyboard,
-                    onSearch = viewModel::search,
-                    onTapSearchBox = viewModel::showOnScreenKeyboard,
-                    onHardwareKey = viewModel::onHardwareKey,
+                    onSearch = { search(searchTitle, lastQuery) },
                     onOpenArticle = { saved ->
                         navigateTo({ ArticleScreen(it, saved.title, Language.fromCode(saved.language)) })
                     },
@@ -238,37 +171,19 @@ internal fun SplashContent(onContinue: () -> Unit) {
     }
 }
 
-// With no keyboard (someone's typing on a hardware one), saved articles get the room and a
-// search button takes the bottom.
 @Composable
 internal fun HomeContent(
-    query: TextFieldState,
+    lastQuery: String,
     savedArticles: List<SavedArticle>,
-    keyboard: Lp3KeyboardViewModel<*>?,
     onSearch: () -> Unit,
-    onTapSearchBox: () -> Unit,
-    onHardwareKey: (KeyEvent) -> Boolean,
     onOpenArticle: (SavedArticle) -> Unit,
     onSettings: () -> Unit,
 ) {
     val unit = 1f.gridUnitsAsDp()
     val strings = strings()
     val language = LocalLanguage.current
-    val focus = remember { FocusRequester() }
-    val keyboardShown = keyboard != null
 
-    // Hardware keys only arrive while something here has focus. Light's keyboard takes it when
-    // it's up, so grab it back when it goes away.
-    LaunchedEffect(keyboardShown) { focus.requestFocus() }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            // Preview, so hardware typing is handled before Light's keyboard sees it.
-            .onPreviewKeyEvent { onHardwareKey(it.nativeKeyEvent) }
-            .focusRequester(focus)
-            .focusable(),
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
             rightButton = LightBarButton.LightIcon(
                 icon = LightIcons.SETTINGS,
@@ -276,24 +191,24 @@ internal fun HomeContent(
                 contentDescription = strings.settings,
             ),
         )
-        SearchBox(
-            state = query,
-            onTap = onTapSearchBox,
+        LightTextField(
+            label = strings.search,
+            value = lastQuery,
+            placeholder = strings.searchPlaceholder,
+            onClick = onSearch,
             modifier = Modifier.padding(horizontal = unit),
         )
         LightText(
             text = strings.saved,
             variant = LightTextVariant.Detail,
-            lighten = true,
-            modifier = Modifier.padding(start = unit, top = unit * 1.25f, bottom = unit * 0.25f),
+            modifier = Modifier.padding(start = unit, top = unit * 1.5f, bottom = unit * 0.25f),
         )
         if (savedArticles.isEmpty()) {
             LightText(
                 text = strings.savedHint,
                 variant = LightTextVariant.Detail,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = unit),
+                lighten = true,
+                modifier = Modifier.padding(horizontal = unit),
             )
         } else {
             LightScrollView(
@@ -315,22 +230,12 @@ internal fun HomeContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (!keyboardShown) {
-                            article.description?.let {
-                                LightText(text = it, variant = LightTextVariant.Detail, lighten = true)
-                            }
+                        article.description?.let {
+                            LightText(text = it, variant = LightTextVariant.Detail, lighten = true)
                         }
                     }
                 }
             }
-        }
-        if (keyboard != null) {
-            SearchKeyboard(keyboard, onSearch)
-        } else {
-            LightBottomBar(
-                items = listOf(searchButton(onSearch)),
-                modifier = Modifier.padding(bottom = unit),
-            )
         }
     }
 }

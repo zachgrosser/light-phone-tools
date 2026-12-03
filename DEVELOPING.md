@@ -38,7 +38,11 @@ scripts/emulator.sh start
 scripts/emulator.sh install
 ```
 
-To try the Light Flip's 480×640 screen, use `scripts/emulator.sh screen flip`, and `screen lp3` to go back. With the emulator window in front, the Mac's keyboard types like a Bluetooth keyboard would.
+After pulling in a new Light SDK, update LightOS on the emulator too with `scripts/emulator.sh update-lightos`.
+
+Search uses Light's keyboard app when it's installed and falls back to the SDK's own keyboard screen when it isn't. The emulator doesn't come with the app; it's built from [lightphone/light-keyboard](https://github.com/lightphone/light-keyboard) if you want to try it.
+
+To try the Light Flip's 480×640 screen, use `scripts/emulator.sh screen flip`, and `screen lp3` to go back.
 
 For layout work, `tool/src/main/kotlin/com/zachgrosser/wiki/WikiPreviews.kt` with **Split** view shows every screen at both sizes without the emulator.
 
@@ -52,7 +56,7 @@ For layout work, `tool/src/main/kotlin/com/zachgrosser/wiki/WikiPreviews.kt` wit
 
 ## Light's rules
 
-Light's build server only takes `tool/build.gradle.kts`, `tool/lighttool.toml` and `tool/src/main`, and builds them against its own copy of the SDK. That copy can be older than the one in this repo: in October 2026 it was v0.2.0, and the first Wiki build failed because it used an API from v0.2.1. To check against an older SDK, build `tool/` in a `git worktree` of that tag:
+Light's build server only takes `tool/build.gradle.kts`, `tool/lighttool.toml` and `tool/src/main`, and builds them against its own copy of the SDK, which isn't always the one in this repo. In October 2026 it was still v0.2.0 and the first Wiki build failed on a newer API. In December Light asked everyone to rebuild on 0.2.14 or later, which Wiki needs now for `editText`. If a build fails on something that compiles here, build `tool/` in a `git worktree` of the SDK tag Light is on:
 
 ```bash
 ./gradlew :tool:assembleRelease -DlightSdk.unsigned=true -DlightSdk.toolOnly=true -DlightSdk.abiFilters=arm64-v8a
