@@ -4,6 +4,7 @@
 #   scripts/emulator.sh setup [avd]       first time only, 15-30 minutes
 #   scripts/emulator.sh start [avd]       use this, not Android Studio's play button
 #   scripts/emulator.sh install           rebuild Wiki and install it
+#   scripts/emulator.sh update-lightos    reinstall LightOS after pulling in a new Light SDK
 #   scripts/emulator.sh screen flip|lp3   Light Flip (480x640) or Light Phone III screen
 #
 # avd is the virtual phone's name in Device Manager; optional if there's only one.
@@ -260,12 +261,29 @@ make_platform_key() {
   rm -rf "$tmp"
 }
 
+# Newer LightOS emulators ask for a privileged permission. Without it on Android's allow-list
+# the phone won't finish booting.
+allow_privileged_permissions() {
+  local xml="$LOG_DIR/privapp-permissions-lightos.xml"
+  printf '%s\n' \
+    '<?xml version="1.0" encoding="utf-8"?>' \
+    '<permissions>' \
+    "    <privapp-permissions package=\"$EMULATOR_PACKAGE\">" \
+    '        <permission name="android.permission.MEDIA_CONTENT_CONTROL"/>' \
+    '    </privapp-permissions>' \
+    '</permissions>' > "$xml"
+  "$ADB" push "$xml" /system/etc/permissions/privapp-permissions-lightos.xml >/dev/null
+}
+
 install_lightos_emulator() {
   say "Building the LightOS emulator app (the first build downloads a lot; can take 10+ minutes)"
   ./gradlew :sdk:emulator:assembleDebug
   say "Installing it as a system app"
   "$ADB" shell mkdir -p /system/priv-app/LightOSEmulator
+  # The system partition has no room for two copies.
+  "$ADB" shell rm -f /system/priv-app/LightOSEmulator/LightOSEmulator.apk
   "$ADB" push "$EMULATOR_APK" /system/priv-app/LightOSEmulator/LightOSEmulator.apk
+  allow_privileged_permissions
   echo "Restarting the virtual phone so Android picks it up (about a minute)..."
   reboot_and_wait
 
@@ -343,6 +361,14 @@ case "$COMMAND" in
     install_tool
     say "All set. Next time, start the virtual phone with: scripts/emulator.sh start"
     ;;
+  update-lightos)
+    setup_tools
+    use_running_emulator
+    make_system_writable
+    make_platform_key
+    install_lightos_emulator
+    say "LightOS is up to date. Reinstall Wiki with: scripts/emulator.sh install"
+    ;;
   start)
     setup_tools
     pick_avd "${2:-}"
@@ -374,7 +400,7 @@ case "$COMMAND" in
     esac
     ;;
   *)
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac
