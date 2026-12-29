@@ -25,18 +25,27 @@ import kotlinx.coroutines.launch
 
 sealed interface SearchState {
     data object Searching : SearchState
-    data class Results(val results: List<SearchResult>) : SearchState
+    data class Results(val found: SearchResults) : SearchState
     data class Failed(val error: Throwable) : SearchState
 }
 
-class SearchViewModel(language: Language, query: String) : LightViewModel<Unit>() {
+class SearchViewModel(private val language: Language, query: String) : LightViewModel<Unit>() {
+
+    private val _query = MutableStateFlow(query)
+    val query: StateFlow<String> = _query
 
     private val _state = MutableStateFlow<SearchState>(SearchState.Searching)
     val state: StateFlow<SearchState> = _state
 
     init {
+        search(query)
+    }
+
+    fun search(query: String, asTyped: Boolean = false) {
+        _query.value = query
+        _state.value = SearchState.Searching
         viewModelScope.launch {
-            _state.value = WikiApi.search(language, query).fold(
+            _state.value = WikiApi.search(language, query, asTyped).fold(
                 onSuccess = { SearchState.Results(it) },
                 onFailure = { SearchState.Failed(it) },
             )
@@ -46,18 +55,19 @@ class SearchViewModel(language: Language, query: String) : LightViewModel<Unit>(
 
 class SearchScreen(
     sealedActivity: SealedLightActivity,
-    private val query: String,
+    private val initialQuery: String,
     private val language: Language,
 ) : LightScreen<Unit, SearchViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<SearchViewModel>
         get() = SearchViewModel::class.java
 
-    override fun createViewModel() = SearchViewModel(language, query)
+    override fun createViewModel() = SearchViewModel(language, initialQuery)
 
     @Composable
     override fun Content() {
         val state by viewModel.state.collectAsState()
+        val query by viewModel.query.collectAsState()
 
         WikiTheme {
             when (val current = state) {
@@ -69,9 +79,11 @@ class SearchScreen(
                 )
                 is SearchState.Results -> ResultsContent(
                     query = query,
-                    results = current.results,
+                    found = current.found,
                     onBack = { goBack() },
                     onOpen = { title -> navigateTo({ ArticleScreen(it, title, language) }) },
+                    onSearch = { viewModel.search(it) },
+                    onSearchAsTyped = { viewModel.search(query, asTyped = true) },
                 )
             }
         }
@@ -81,16 +93,19 @@ class SearchScreen(
 @Composable
 internal fun ResultsContent(
     query: String,
-    results: List<SearchResult>,
+    found: SearchResults,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    onSearchAsTyped: () -> Unit,
 ) {
     val unit = 1f.gridUnitsAsDp()
+    val strings = strings()
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(leftButton = backButton(onBack), center = LightTopBarCenter.Text(query))
-        if (results.isEmpty()) {
+        if (found.results.isEmpty()) {
             LightText(
-                text = strings().noResults(query),
+                text = strings.noResults(query),
                 variant = LightTextVariant.Copy,
                 modifier = Modifier.padding(horizontal = unit, vertical = unit),
             )
@@ -102,7 +117,14 @@ internal fun ResultsContent(
                 .fillMaxWidth()
                 .padding(start = unit),
         ) {
-            results.forEach { result ->
+            found.correctedTo?.let { correction ->
+                LightText(text = strings.showingResultsFor(correction), variant = LightTextVariant.Detail)
+                if (found.canSearchAsTyped) SpellingLink(strings.searchInstead(query), onClick = onSearchAsTyped)
+            }
+            found.didYouMean?.let { suggestion ->
+                SpellingLink(strings.didYouMean(suggestion), onClick = { onSearch(suggestion) })
+            }
+            found.results.forEach { result ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -117,4 +139,17 @@ internal fun ResultsContent(
             }
         }
     }
+}
+
+@Composable
+private fun SpellingLink(text: String, onClick: () -> Unit) {
+    LightText(
+        text = text,
+        variant = LightTextVariant.Detail,
+        underline = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .lightClickable(onClick = onClick)
+            .padding(vertical = 0.5f.gridUnitsAsDp()),
+    )
 }

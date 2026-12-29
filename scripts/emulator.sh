@@ -261,7 +261,7 @@ make_platform_key() {
   rm -rf "$tmp"
 }
 
-# Newer LightOS emulators ask for a privileged permission. Without it on Android's allow-list
+# Newer LightOS emulators ask for privileged permissions. Without them on Android's allow-list
 # the phone won't finish booting.
 allow_privileged_permissions() {
   local xml="$LOG_DIR/privapp-permissions-lightos.xml"
@@ -269,6 +269,7 @@ allow_privileged_permissions() {
     '<?xml version="1.0" encoding="utf-8"?>' \
     '<permissions>' \
     "    <privapp-permissions package=\"$EMULATOR_PACKAGE\">" \
+    '        <permission name="android.permission.DELETE_PACKAGES"/>' \
     '        <permission name="android.permission.MEDIA_CONTENT_CONTROL"/>' \
     '    </privapp-permissions>' \
     '</permissions>' > "$xml"
@@ -280,8 +281,13 @@ install_lightos_emulator() {
   ./gradlew :sdk:emulator:assembleDebug
   say "Installing it as a system app"
   "$ADB" shell mkdir -p /system/priv-app/LightOSEmulator
-  # The system partition has no room for two copies.
-  "$ADB" shell rm -f /system/priv-app/LightOSEmulator/LightOSEmulator.apk
+  # There's no room for two copies, and deleting the old one only frees its space after a restart.
+  if "$ADB" shell ls /system/priv-app/LightOSEmulator/LightOSEmulator.apk >/dev/null 2>&1; then
+    "$ADB" shell rm -f /system/priv-app/LightOSEmulator/LightOSEmulator.apk
+    echo "Restarting the virtual phone to make room for the new version..."
+    reboot_and_wait
+    make_system_writable
+  fi
   "$ADB" push "$EMULATOR_APK" /system/priv-app/LightOSEmulator/LightOSEmulator.apk
   allow_privileged_permissions
   echo "Restarting the virtual phone so Android picks it up (about a minute)..."

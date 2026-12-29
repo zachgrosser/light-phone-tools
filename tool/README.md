@@ -4,7 +4,7 @@ Search and read Wikipedia on the Light Phone. Settings are in [`lighttool.toml`]
 
 ## What it does
 
-- Opens on a search field with your saved articles underneath. Tapping the field brings up Light's keyboard. Results come from Wikipedia's own search.
+- Opens on a search field with your saved articles underneath. Tapping the field brings up Light's keyboard. Results come from Wikipedia's own search, and typos are forgiven.
 - Articles show their intro and a contents list. Each section opens on its own screen, with a link to the next one. Links to other articles work; images, tables, infoboxes and citations are left out.
 - The star saves an article for reading offline.
 - Settings (the gear) has the language and an About page covering sources, license, privacy and trademark.
@@ -20,7 +20,8 @@ Wiki only asks for the `INTERNET` permission and only talks to Wikipedia. No ads
 | `SearchScreen.kt` | Results |
 | `ArticleScreen.kt`, `SectionScreen.kt` | Reading |
 | `SettingsScreen.kt` | Settings, language list, About |
-| `WikiApi.kt` | Search (`/w/rest.php/v1/search/page`) and articles (`/w/api.php?action=parse`) |
+| `ForgivingSearch.kt` | Deciding what to do about typos |
+| `WikiApi.kt` | Requests to Wikipedia: search and articles (`/w/api.php`), similar titles (`/w/rest.php/v1/search/title`) |
 | `ArticleParser.kt` | Wikipedia HTML to plain-text blocks |
 | `SavedArticles.kt` | Saved articles, as JSON in the tool's private storage |
 | `Attribution.kt` | Credit, license and trademark text |
@@ -36,6 +37,15 @@ Wiki only asks for the `INTERNET` permission and only talks to Wikipedia. No ads
 Wiki doesn't have a keyboard of its own. Tapping the search field calls the SDK's `editText`, which opens Light's system-wide keyboard app, or the SDK's built-in keyboard screen on phones that don't have the app yet. That way searching works like typing anywhere else on LightOS, and hardware keyboards, keypads and new keyboard languages are Light's to handle.
 
 Up to 1.1, Wiki had its own on-screen keyboard on the home screen and code for Bluetooth keyboards and keypad multi-tap. Light asked tool makers to move to `editText` ahead of the Tool Library launch, so 1.2 dropped all of that.
+
+## Typos
+
+Wikipedia suggests a spelling along with its search results, but it also does that for names that are perfectly fine ("Lorde" gets "lord"). So:
+
+- If one of the top results matches what was typed, the suggestion is ignored.
+- If there's no match and hardly any hits, Wiki searches for the suggestion instead, as long as that finds a match. A link goes back to the original search.
+- If there's no match but plenty of hits, Wiki shows them with "Did you mean…?" on top.
+- If nothing is found, or Wikipedia's full-text search is overloaded, Wiki shows similar article titles.
 
 ## Languages
 
@@ -60,7 +70,7 @@ Wikipedia's text can be reused under CC BY-SA 4.0, with conditions. This is how 
 | Point to the disclaimer of warranties | CC BY-SA 4.0 §3(a)(1)(A)(iv) | About links [Wikipedia's general disclaimer](https://en.wikipedia.org/wiki/Wikipedia:General_disclaimer) |
 | Use "Wikipedia" only to describe the content; ™ at first use on small screens, full notice elsewhere | [Trademark Policy §2.2, §3.6](https://foundation.wikimedia.org/wiki/Policy:Trademark_policy) | The tool is called "Wiki" and has no logos. The first-launch screen says "Wikipedia™" and "Not affiliated with or endorsed by the Wikimedia Foundation"; About has the full notice |
 | Identify the app, with contact details | [User-Agent Policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy) | `LightPhoneWiki/<version> (https://github.com/zachgrosser/light-phone-tools)` |
-| Back off when asked | [API Usage Guidelines](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines) | One request per tap. On HTTP 429 Wiki says so and doesn't retry |
+| Back off when asked | [API Usage Guidelines](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines) | One request per search or article, and at most one more to sort out a typo or an overloaded search. On HTTP 429 Wiki says so and doesn't retry |
 | Disclose data that leaves the phone | Light's [Tool Guidelines](../TOOL_GUIDELINES.md), [Wikimedia Privacy Policy](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy) | About says what Wikimedia receives (searches, articles opened, IP address) and links its privacy policy |
 
 The same rules and license cover every language's Wikipedia.

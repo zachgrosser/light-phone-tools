@@ -32,7 +32,27 @@ private fun HomePreview(query: String, saved: List<SavedArticle>) {
 @LightDevicePreviews
 @Composable
 private fun ResultsPreview() = WikiTheme {
-    ResultsContent(query = "light phone", results = SAMPLE_RESULTS, onBack = {}, onOpen = {})
+    ResultsPreviewContent(query = "light phone", found = SearchResults(SAMPLE_RESULTS))
+}
+
+@LightDevicePreviews
+@Composable
+private fun ResultsCorrectedPreview() = WikiTheme {
+    ResultsPreviewContent(
+        query = "light phoen",
+        found = SearchResults(SAMPLE_RESULTS, correctedTo = "light phone", canSearchAsTyped = true),
+    )
+}
+
+@LightDevicePreviews
+@Composable
+private fun ResultsDidYouMeanPreview() = WikiTheme {
+    ResultsPreviewContent(query = "lihgt", found = SearchResults(SAMPLE_RESULTS, didYouMean = "light"))
+}
+
+@Composable
+private fun ResultsPreviewContent(query: String, found: SearchResults) {
+    ResultsContent(query = query, found = found, onBack = {}, onOpen = {}, onSearch = {}, onSearchAsTyped = {})
 }
 
 @LightDevicePreviews
