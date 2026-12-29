@@ -52,7 +52,7 @@ object WikiApi {
     // asTyped skips every spelling correction.
     suspend fun search(language: Language, query: String, asTyped: Boolean = false): Result<SearchResults> = apiCall {
         if (asTyped) {
-            SearchResults(fullText(language, query, correct = false).results)
+            SearchResults(retryIfOverloaded { fullText(language, query, correct = false) }.results)
         } else {
             forgivingSearch(
                 query,

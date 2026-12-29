@@ -109,6 +109,11 @@ internal fun ResultsContent(
                 variant = LightTextVariant.Copy,
                 modifier = Modifier.padding(horizontal = unit, vertical = unit),
             )
+            found.didYouMean?.let { suggestion ->
+                Column(modifier = Modifier.padding(horizontal = unit)) {
+                    SpellingLink(strings.didYouMean(suggestion), onClick = { onSearch(suggestion) })
+                }
+            }
             return@Column
         }
         LightScrollView(

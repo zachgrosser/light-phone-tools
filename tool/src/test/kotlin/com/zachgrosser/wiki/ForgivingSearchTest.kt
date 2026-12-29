@@ -80,9 +80,10 @@ class ForgivingSearchTest {
     }
 
     @Test
-    fun `a correction that fails to load leaves the original results`() {
+    fun `a correction that fails to load is still suggested`() {
         val found = search("kubrik", mapOf("kubrik" to hits(11, "Stanley Kubrick", suggestion = "kubrick")))
         assertEquals(listOf("Stanley Kubrick"), found.titles())
+        assertEquals("kubrick", found.didYouMean)
     }
 
     @Test
@@ -98,13 +99,68 @@ class ForgivingSearchTest {
         assertTrue(search("qzxvbn", mapOf("qzxvbn" to hits(0))).results.isEmpty())
     }
 
-    @Test
-    fun `title search stands in when full-text search is overloaded`() = runBlocking {
-        val busy: suspend (String) -> FullTextResults = { throw SearchOverloadedException() }
+    // Answers each request in turn, and records it.
+    private fun searchInTurn(
+        query: String,
+        vararg answers: () -> FullTextResults,
+        titles: () -> List<SearchResult> = { emptyList() },
+    ) = runBlocking {
+        val left = answers.toMutableList()
+        forgivingSearch(
+            query,
+            fullText = { asked += it; left.removeAt(0)() },
+            titles = { asked += "title:$it"; titles() },
+            pause = { asked += "pause" },
+        )
+    }
 
-        assertEquals("Light Phone", forgivingSearch("light phoen", busy) { listOf(SearchResult("Light Phone")) }.titles().single())
-        assertFailsWith<SearchOverloadedException> { forgivingSearch("light phoen", busy) { emptyList() } }
-        assertFailsWith<SearchOverloadedException> { forgivingSearch("light phoen", busy) { throw IOException() } }
-        Unit
+    private val overloaded: () -> FullTextResults = { throw SearchOverloadedException() }
+
+    @Test
+    fun `title search stands in when full-text search is overloaded`() {
+        val found = searchInTurn("light phoen", overloaded, titles = { listOf(SearchResult("Light Phone")) })
+        assertEquals(listOf("Light Phone"), found.titles())
+        assertEquals(listOf("light phoen", "title:light phoen"), asked)
+    }
+
+    @Test
+    fun `an overloaded search is tried once more when no title is similar`() {
+        val query = "who invented coffee"
+        assertEquals(listOf("History of coffee"), searchInTurn(query, overloaded, { hits(900, "History of coffee") }).titles())
+        assertEquals(listOf(query, "title:$query", "pause", query), asked)
+
+        assertFailsWith<SearchOverloadedException> { searchInTurn(query, overloaded, overloaded) }
+        assertFailsWith<SearchOverloadedException> {
+            searchInTurn(query, overloaded, overloaded, titles = { throw IOException() })
+        }
+    }
+
+    @Test
+    fun `an overloaded correction is tried once more, then only suggested`() {
+        val typed = { hits(8, "Persephone", suggestion = "light phone") }
+
+        val corrected = searchInTurn("light phoen", typed, overloaded, { hits(23682, "Light Phone") })
+        assertEquals("light phone", corrected.correctedTo)
+        assertEquals(listOf("light phoen", "light phone", "pause", "light phone"), asked)
+
+        val suggested = searchInTurn("light phoen", typed, overloaded, overloaded)
+        assertEquals("light phone", suggested.didYouMean)
+        assertNull(suggested.correctedTo)
+    }
+
+    @Test
+    fun `there is only one retry per search`() {
+        val found = searchInTurn("light phoen", overloaded, { hits(8, "Persephone", suggestion = "light phone") }, overloaded)
+        assertEquals("light phone", found.didYouMean)
+        assertEquals(1, asked.count { it == "pause" })
+    }
+
+    @Test
+    fun `no retry when Wikipedia asks for fewer requests`() {
+        val tooMany = { throw WikipediaBusyException() }
+        assertFailsWith<WikipediaBusyException> { searchInTurn("coffee", tooMany) }
+        assertFailsWith<WikipediaBusyException> { searchInTurn("coffee", overloaded, titles = tooMany) }
+        searchInTurn("light phoen", { hits(8, "Persephone", suggestion = "light phone") }, tooMany)
+        assertFalse("pause" in asked)
     }
 }
