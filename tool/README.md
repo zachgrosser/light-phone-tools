@@ -46,6 +46,7 @@ Wikipedia suggests a spelling along with its search results, but it also does th
 - If there's no match and hardly any hits, Wiki searches for the suggestion instead, as long as that finds a match. A link goes back to the original search.
 - If there's no match but plenty of hits, Wiki shows them with "Did you mean…?" on top.
 - If nothing is found, or Wikipedia's full-text search is overloaded, Wiki shows similar article titles.
+- If it's overloaded and no title is similar, Wiki waits a moment and tries once more. The same goes for a corrected search; if that still fails, the correction becomes a "Did you mean…?".
 
 ## Languages
 
@@ -70,7 +71,7 @@ Wikipedia's text can be reused under CC BY-SA 4.0, with conditions. This is how 
 | Point to the disclaimer of warranties | CC BY-SA 4.0 §3(a)(1)(A)(iv) | About links [Wikipedia's general disclaimer](https://en.wikipedia.org/wiki/Wikipedia:General_disclaimer) |
 | Use "Wikipedia" only to describe the content; ™ at first use on small screens, full notice elsewhere | [Trademark Policy §2.2, §3.6](https://foundation.wikimedia.org/wiki/Policy:Trademark_policy) | The tool is called "Wiki" and has no logos. The first-launch screen says "Wikipedia™" and "Not affiliated with or endorsed by the Wikimedia Foundation"; About has the full notice |
 | Identify the app, with contact details | [User-Agent Policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy) | `LightPhoneWiki/<version> (https://github.com/zachgrosser/light-phone-tools)` |
-| Back off when asked | [API Usage Guidelines](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines) | One request per search or article, and at most one more to sort out a typo or an overloaded search. On HTTP 429 Wiki says so and doesn't retry |
+| Back off when asked | [API Usage Guidelines](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines) | One request per article and usually one per search. A typo or an overloaded search takes a few more, one after the other, with at most one retry after a pause. On HTTP 429 Wiki says so and doesn't retry |
 | Disclose data that leaves the phone | Light's [Tool Guidelines](../TOOL_GUIDELINES.md), [Wikimedia Privacy Policy](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy) | About says what Wikimedia receives (searches, articles opened, IP address) and links its privacy policy |
 
 The same rules and license cover every language's Wikipedia.
