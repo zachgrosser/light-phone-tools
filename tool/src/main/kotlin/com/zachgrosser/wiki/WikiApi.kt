@@ -28,8 +28,11 @@ class ArticleNotFoundException(val title: String) : Exception("No article called
 // HTTP 429. Wikimedia asks apps to back off, so this is never retried automatically.
 class WikipediaBusyException : Exception("Wikipedia asked for fewer requests")
 
+// Wikipedia's full-text search has too much to do. Happens at busy times, whoever is asking.
+class SearchOverloadedException : Exception("Wikipedia's search is overloaded")
+
 fun errorMessage(error: Throwable, strings: UiStrings): String = when (error) {
-    is WikipediaBusyException -> strings.busy
+    is WikipediaBusyException, is SearchOverloadedException -> strings.busy
     else -> strings.offline
 }
 
@@ -46,15 +49,54 @@ object WikiApi {
         defaultRequest { header(HttpHeaders.UserAgent, USER_AGENT) }
     }
 
-    suspend fun search(language: Language, query: String): Result<List<SearchResult>> = apiCall {
-        val response = client.get("https://${language.host}/w/rest.php/v1/search/page") {
-            parameter("q", query)
-            parameter("limit", 20)
+    // asTyped skips every spelling correction.
+    suspend fun search(language: Language, query: String, asTyped: Boolean = false): Result<SearchResults> = apiCall {
+        if (asTyped) {
+            SearchResults(fullText(language, query, correct = false).results)
+        } else {
+            forgivingSearch(
+                query,
+                fullText = { fullText(language, it, correct = true) },
+                titles = { similarTitles(language, it) },
+            )
+        }
+    }
+
+    private suspend fun fullText(language: Language, query: String, correct: Boolean): FullTextResults {
+        val response = client.get("https://${language.host}/w/api.php") {
+            parameter("action", "query")
+            parameter("generator", "search")
+            parameter("gsrsearch", query)
+            parameter("gsrlimit", 20)
+            parameter("gsrinfo", "totalhits|suggestion|rewrittenquery")
+            parameter("gsrprop", "")
+            if (correct) parameter("gsrenablerewrites", 1)
+            parameter("prop", "description")
+            parameter("format", "json")
+            parameter("formatversion", 2)
         }
         checkStatus(response)
-        response.body<SearchResponse>().pages.map { page ->
-            SearchResult(title = page.title, description = page.description?.trim()?.ifEmpty { null })
+        val body = response.body<QueryResponse>()
+        body.error?.let { apiError ->
+            if (apiError.code == "cirrussearch-too-busy-error") throw SearchOverloadedException()
+            error(apiError.info.ifEmpty { apiError.code })
         }
+        val found = body.query ?: return FullTextResults(emptyList(), totalHits = 0)
+        return FullTextResults(
+            results = found.pages.sortedBy { it.index }.map { it.toResult() },
+            totalHits = found.searchinfo.totalhits,
+            suggestion = found.searchinfo.suggestion,
+            rewrittenTo = found.searchinfo.rewrittenquery,
+        )
+    }
+
+    private suspend fun similarTitles(language: Language, query: String): List<SearchResult> {
+        val response = client.get("https://${language.host}/w/rest.php/v1/search/title") {
+            parameter("q", query)
+            parameter("limit", 10)
+        }
+        checkStatus(response)
+        return response.body<TitleResponse>().pages.map { it.toResult() }
     }
 
     suspend fun fetchArticle(language: Language, title: String): Result<Article> = apiCall {
@@ -97,10 +139,25 @@ object WikiApi {
 }
 
 @Serializable
-private data class SearchResponse(val pages: List<SearchPage> = emptyList())
+private data class QueryResponse(val query: QueryBody? = null, val error: ApiError? = null)
 
 @Serializable
-private data class SearchPage(val title: String, val description: String? = null)
+private data class QueryBody(val searchinfo: SearchInfo = SearchInfo(), val pages: List<SearchPage> = emptyList())
+
+@Serializable
+private data class SearchInfo(
+    val totalhits: Int = 0,
+    val suggestion: String? = null,
+    val rewrittenquery: String? = null,
+)
+
+@Serializable
+private data class TitleResponse(val pages: List<SearchPage> = emptyList())
+
+@Serializable
+private data class SearchPage(val title: String, val description: String? = null, val index: Int = 0) {
+    fun toResult() = SearchResult(title, description?.trim()?.ifEmpty { null })
+}
 
 @Serializable
 private data class ParseResponse(val parse: ParseBody? = null, val error: ApiError? = null)

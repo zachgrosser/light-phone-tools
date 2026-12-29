@@ -46,6 +46,9 @@ class LanguageTest {
             assertTrue("Zebra" in s.next("Zebra"), language.englishName)
             assertTrue("Zebra" in s.noArticle("Zebra"), language.englishName)
             assertTrue("Zebra" in s.noResults("Zebra"), language.englishName)
+            assertTrue("Zebra" in s.showingResultsFor("Zebra"), language.englishName)
+            assertTrue("Zebra" in s.searchInstead("Zebra"), language.englishName)
+            assertTrue("Zebra" in s.didYouMean("Zebra"), language.englishName)
         }
     }
 
